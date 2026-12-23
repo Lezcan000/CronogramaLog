@@ -342,17 +342,20 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import {
   getFirestore, collection, getDocs, doc, setDoc, deleteDoc, updateDoc, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {
+  initializeAuth, inMemoryPersistence, signInWithEmailAndPassword
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
 // ============================================================
 // 🔧 CONFIGURACIÓN DE FIREBASE
 // ============================================================
 const firebaseConfig = {
-  apiKey: "AIzaSyCXTOo5_snaSQtcW0gJpCVibG0o-vyd8wM",
-  authDomain: "cronograma-logistico-2026.firebaseapp.com",
-  projectId: "cronograma-logistico-2026",
-  storageBucket: "cronograma-logistico-2026.firebasestorage.app",
-  messagingSenderId: "583891494600",
-  appId: "1:583891494600:web:c8580ee531b064debae7fd"
+  apiKey: "AIzaSyB39g_IZ_eX9aKMYTN6JrUOD28A7_cJFFE",
+  authDomain: "cronograma-logistico-spc.firebaseapp.com",
+  projectId: "cronograma-logistico-spc",
+  storageBucket: "cronograma-logistico-spc.firebasestorage.app",
+  messagingSenderId: "645417530209",
+  appId: "1:645417530209:web:e86075310c936fdc984b20"
 };
 
 // Nombre de la colección en Firestore
@@ -362,15 +365,17 @@ const COLECCION = "cronograma";
 const configurado = !Object.values(firebaseConfig).some(v => String(v).includes("REEMPLAZAR"));
 
 let db = null;
+let auth = null;
 if (configurado) {
   const app = initializeApp(firebaseConfig);
   db = getFirestore(app);
+  auth = initializeAuth(app, { persistence: inMemoryPersistence });
 } else {
   document.getElementById('configWarning').style.display = 'block';
 }
 
 // Exponer funciones de Firebase al scope global para el código no-modular
-window._fb = { db, collection, getDocs, doc, setDoc, deleteDoc, updateDoc, serverTimestamp, COLECCION, configurado };
+window._fb = { db, auth, signInWithEmailAndPassword, collection, getDocs, doc, setDoc, deleteDoc, updateDoc, serverTimestamp, COLECCION, configurado };
 
 // Disparar evento para que el script principal arranque
 window.dispatchEvent(new Event('firebase_listo'));
@@ -381,15 +386,17 @@ window.dispatchEvent(new Event('firebase_listo'));
      ============================================================ -->
 <script>
 // ============================================================
-// CONTRASEÑAS DE ROLES
-// (mismas que el sistema original; cámbialas si lo necesitas)
+// CUENTAS DE ROLES
+// Las contraseñas NO van aquí: las guarda Firebase Authentication.
+// Estos correos son solo el nombre de usuario de cada rol y deben ser
+// los mismos que aparecen en las reglas de Firestore.
 // ============================================================
-const PASSWORDS = {
-  "Equipo de Contratación": "EquipoContrat",
-  "Subsecretaría de Formación y Participación Ciudadana": "Formacion",
-  "Subsecretaría de Organización Social": "OrgSocial",
-  "Subsecretaría de Planeación Local y PP": "LocalPP26",
-  "Unidad Administrativa": "UnidadAdmin"
+const CUENTAS = {
+  "Equipo de Contratación": "contratacion@cronograma.example.com",
+  "Subsecretaría de Formación y Participación Ciudadana": "formacion@cronograma.example.com",
+  "Subsecretaría de Organización Social": "organizacion@cronograma.example.com",
+  "Subsecretaría de Planeación Local y PP": "planeacion@cronograma.example.com",
+  "Unidad Administrativa": "administrativa@cronograma.example.com"
 };
 
 // ============================================================
@@ -1108,15 +1115,28 @@ document.getElementById('roleSelect').addEventListener('change', function () {
   setTimeout(() => document.getElementById('passInput').focus(), 100);
 });
 
-function verifyPass() {
+async function verifyPass() {
   let inputPass = document.getElementById('passInput').value;
-  if (PASSWORDS[pendingRole] === inputPass) {
-    currentRole = pendingRole;
+  let errorEl = document.getElementById('passError');
+  let rol = pendingRole;
+  errorEl.style.display = 'none';
+  // No cambiar de cuenta mientras se guardan cambios hechos con el rol anterior
+  if (isSaving || saveTimeoutId) { toast('⏳ Espera a que termine de guardar'); return; }
+  try {
+    const { auth, signInWithEmailAndPassword } = window._fb;
+    await signInWithEmailAndPassword(auth, CUENTAS[rol], inputPass);
+    currentRole = rol;
     document.getElementById('passModal').style.display = 'none';
     render();
     toast('✅ Autenticado como ' + currentRole);
-  } else {
-    document.getElementById('passError').style.display = 'block';
+  } catch (error) {
+    let codigo = String((error && error.code) || '');
+    let sinCuentas = codigo.includes('operation-not-allowed') || codigo.includes('configuration-not-found');
+    let malaClave = /invalid-credential|wrong-password|user-not-found|missing-password/.test(codigo);
+    errorEl.textContent = sinCuentas ? 'La edición todavía no está activada.'
+      : malaClave ? 'Contraseña incorrecta'
+      : 'No se pudo entrar. Revisa la conexión e inténtalo de nuevo.';
+    errorEl.style.display = 'block';
   }
 }
 
